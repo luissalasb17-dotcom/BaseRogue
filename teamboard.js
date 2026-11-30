@@ -64,7 +64,9 @@
       return { bats: pick(bats), pits: pick(pits) };
     },
     byKey() {
-      const m = new Map();
+      const bats0 = (window.PlayersDB && window.PlayersDB.LAHMAN_POOL) || [];
+      if (this._bk && this._bkN === bats0.length) return this._bk;
+      const m = new Map(); this._bkN = bats0.length; this._bk = m;
       const bats = (window.PlayersDB && window.PlayersDB.LAHMAN_POOL) || [];
       const pits = (window.PitchersDB && window.PitchersDB.PITCHERS_POOL) || window.PITCHERS_POOL || [];
       [...bats, ...pits].forEach(p => { const k = keyOf(p); if (!m.has(k)) m.set(k, p); });
@@ -87,7 +89,7 @@
       this.load();
       let ov = document.getElementById('tb-preview');
       if (!ov) { ov = document.createElement('div'); ov.id = 'tb-preview'; document.body.appendChild(ov); }
-      this.active = null; this.msg = '';
+      this.active = null; this.msg = ''; this.deckN = 36;
       this.render();
     },
     close() { const ov = document.getElementById('tb-preview'); if (ov) ov.remove(); },
@@ -240,7 +242,8 @@
         : this.pos === 'RP' ? isPit(p) && String(p.role).toUpperCase() === 'RP' : fits(p, this.pos));
       const posTabs = this.active ? '' : `<div class="tb-postabs">${['ALL', ...SLOTS, 'SP', 'RP'].map(x => `<button class="${(this.pos || 'ALL') === x ? 'on' : ''}" data-tb-pos="${x}">${x}</button>`).join('')}</div>`;
       deck.sort((a, b) => ovr(b) - ovr(a));
-      const deckHTML = deck.length ? deck.map(p => `<div class="tb-deckcard" data-tb-card="${esc(keyOf(p))}">${card(p)}</div>`).join('')
+      const shown = this.deckN || 36, more = deck.length - shown;
+      const deckHTML = deck.length ? deck.slice(0, shown).map(p => `<div class="tb-deckcard" data-tb-card="${esc(keyOf(p))}">${card(p)}</div>`).join('') + (more > 0 ? `<button class="tb-btn tb-more" data-tb-more="1">SHOW ${Math.min(more, 36)} MORE · ${more} LEFT</button>` : '')
         : `<div class="tb-empty">${this.active ? 'No card in your shortlist fits this spot.' : (bats.length + pits.length ? 'Every shortlisted card is on the board.' : 'Your shortlist is empty: add cards with ⭐ in the Dex.')}</div>`;
       const opts = this.previews.map((p, i) => `<option value="${i}" ${i === this.cur ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
       const filled = placed.length;
@@ -304,7 +307,8 @@
           this.render();
         };
       });
-      ov.querySelectorAll('[data-tb-pos]').forEach(b => { b.onclick = () => { this.pos = b.dataset.tbPos; this.render(); }; });
+      ov.querySelectorAll('[data-tb-pos]').forEach(b => { b.onclick = () => { this.pos = b.dataset.tbPos; this.deckN = 36; this.render(); }; });
+      const mb = ov.querySelector('[data-tb-more]'); if (mb) mb.onclick = () => { const g = ov.querySelector('.tb-deckgrid'), y = g ? g.scrollTop : 0; this.deckN = (this.deckN || 36) + 36; this.render(); const g2 = document.querySelector('#tb-preview .tb-deckgrid'); if (g2) g2.scrollTop = y; };
       const name = ov.querySelector('#tb-name'); if (name) name.onchange = () => { this.pv.name = name.value.trim() || 'My Dream Team'; this.save(); this.render(); };
       const pick = ov.querySelector('#tb-pick'); if (pick) pick.onchange = () => { this.cur = +pick.value; this.active = null; this.save(); this.render(); };
       ov.querySelectorAll('[data-tb]').forEach(b => {

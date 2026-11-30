@@ -1846,10 +1846,10 @@ var c162NonStop = window.c162NonStop;
   // against ordinary pitchers the hitters reproduce their tables (1.00 / 1.02 / 1.00 / 1.01 in
   // hits / HR / K / BB) and against ordinary hitters the pitchers too (within ~3%); what is left
   // in a season is the level of the opponents (every card is a peak).
-  const PIT_EDGE = 1; // off with real-league rivals (user, Nov 2026): every card performs close to its own numbers; was 1.6 // user, Nov 2026, with pure batters: league ERA ~4.18, ~19 starters under 3.00 // user, Oct 2026: 1.5 was "la versión suave"; 1.7 after the 26-man rosters and the rarity box (league ERA 4.19 -> 4.11)
+  const PIT_EDGE = 2; // 2 (user, 29 nov 2026: league ERA 4.39 -> 4.07, ~23 starters under 3.00) // was off with real-league rivals (user, Nov 2026): every card performs close to its own numbers; was 1.6 // user, Nov 2026, with pure batters: league ERA ~4.18, ~19 starters under 3.00 // user, Oct 2026: 1.5 was "la versión suave"; 1.7 after the 26-man rosters and the rarity box (league ERA 4.19 -> 4.11)
   // Same edge, softer on strikeouts and hits: at 1.7 everywhere the aces struck out 430+ and
   // posted ERAs near 1.3 (Oct 2026 review). Walks and home runs keep 1.7.
-  let PIT_EDGE_K = 1, PIT_EDGE_H = 1; // off (was 1.25 / 1.6) // H 1.6: league ERA 4.13 -> 4.10 (user, Oct 2026)
+  let PIT_EDGE_K = 1.2, PIT_EDGE_H = 2; // K 1.2, H 2 (user, 29 nov 2026) // was off (was 1.25 / 1.6) // H 1.6: league ERA 4.13 -> 4.10 (user, Oct 2026)
   // League level after the rivals started opening their own box (Nov 2026): scales on homers and on hits on balls in play.
   const CALIB = { hr: 1, bip: 1 }; // batters pure, no calibration (user, Nov 2026); was 0.98 / 0.9925 // user, Nov 2026: half of option C (C = 0.96 / 0.985: league ERA 4.07; none: 4.25)
   const PA_SCALE_3B = 1; // batters pure (user, Nov 2026); was 0.68 // the design table sits above the 1947-2025 triples rate

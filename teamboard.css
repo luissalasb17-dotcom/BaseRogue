@@ -162,3 +162,5 @@
 .tb-extras:empty { display: none; }
 .tb-extras .c162-depth { margin: 0 0 4px; padding: 4px 6px; background: rgba(4,10,16,.5); }
 .tb-extras .c162-chem2 { margin: 0; padding: 4px 6px; background: rgba(4,10,16,.5); border: 1px solid #1e293b; border-radius: 6px; }
+
+#tb-preview .tb-more{grid-column:1/-1;justify-self:center;margin:8px 0}
