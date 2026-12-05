@@ -2508,10 +2508,12 @@ var c162NonStop = window.c162NonStop;
   const BIG_PACK_ODDS = {
     // the five packs average to the Mystery odds: same total as five Mystery packs, but the good
     // cards come bunched in the Hobby and the Premium, where only 5 of them can be kept
-    Wax:     [0.70, 0.25, 0.05, 0.00, 0.00, 0.00],
-    Retail:  [0.45, 0.40, 0.10, 0.05, 0.00, 0.00],
-    Hobby:   [0.25, 0.40, 0.20, 0.10, 0.05, 0.00],
-    Premium: [0.00, 0.15, 0.45, 0.25, 0.10, 0.05],
+    // Ladder by bands (user, 2 Dec 2026): each pack only rolls inside its band, going down the box.
+    // Soft version (user's pick): 7 seasons each, auto draft: old box 97 wins, 55/33/12 bands 119, these 107.
+    Wax:     [0.65, 0.30, 0.05, 0.00, 0.00, 0.00],
+    Retail:  [0.00, 0.65, 0.30, 0.05, 0.00, 0.00],
+    Hobby:   [0.00, 0.00, 0.65, 0.30, 0.05, 0.00],
+    Premium: [0.00, 0.00, 0.00, 0.75, 0.20, 0.05],
     any:     [0.35, 0.30, 0.20, 0.10, 0.04, 0.01]
   };
   // The user's box uses the same odds as the rivals' (better odds only for the user were measured,
@@ -9886,7 +9888,7 @@ var c162NonStop = window.c162NonStop;
         return c;
       }).filter(Boolean);
       cards.sort((a, b) => (b.ovr || 0) - (a.ovr || 0)); // best first (user, Nov 2026; was shuffled)
-      B.cards = cards; B.sel = [];
+      B.cards = cards; B.sel = []; B.plan = null; B.revealEnd = 0;
     },
     // Puts cards into the free spots of a copy of the board: batters to their position, then a
     // secondary one, the DH, the bench and last a field spot out of position; starters to the
@@ -9959,22 +9961,60 @@ var c162NonStop = window.c162NonStop;
         }
       } catch (e) { /* no audio */ }
     },
+    // Reveal plan (user, 2 Dec 2026): cards flip from the worst up; the big ones (Elite, Legendary
+    // and the top rarity of the pack's band) shake first and get their own spotlight.
+    _bigPlan(B) {
+      if (B.plan) return B.plan;
+      const RK = { Common: 0, Uncommon: 1, Rare: 2, Epic: 3, Elite: 4, Legendary: 5 };
+      const o = (window.__userOdds || USER_PACK_ODDS)[B.box[B.i]] || USER_PACK_ODDS.any;
+      const top = o.reduce((m, v, k) => (v > 0 ? k : m), 0);
+      const flipAt = {}, spots = [], shakes = [];
+      let t = 900 + BIG_PACK_CARDS * 70;
+      B.cards.map((c, i) => i).sort((a, b) => (RK[B.cards[a].rarity] || 0) - (RK[B.cards[b].rarity] || 0) || (B.cards[a].ovr || 0) - (B.cards[b].ovr || 0)).forEach(i => {
+        // shake: Elite, Legendary and the pack's top rarity; spotlight: the same, except Elite in a
+        // Premium (there they are the usual pull: they shake but do not stop the reveal)
+        const r = RK[B.cards[i].rarity] || 0, big = r >= 4 || (r === top && r >= 2);
+        const spot = big && !(r === 4 && B.box[B.i] === 'Premium');
+        t += big ? 560 + Math.max(0, r - 3) * 160 : r >= 3 ? 260 : 150;
+        flipAt[i] = t;
+        if (big) shakes.push(i);
+        if (spot) { spots.push({ i, at: t + 320, r }); t += r >= 5 ? 2300 : 1500; }
+      });
+      B.plan = { flipAt, spots, shakes, end: t + 400 };
+      return B.plan;
+    },
     _bigRevealSounds(B) {
       const RK = { Common: 0, Uncommon: 1, Rare: 2, Epic: 3, Elite: 4, Legendary: 5 };
       (B.snd || []).forEach(clearTimeout); B.snd = [];
       const at = (ms, fn) => B.snd.push(setTimeout(() => { if (this._big === B) fn(); }, ms));
-      let tAt = 900 + BIG_PACK_CARDS * 70;
-      B.cards.slice().sort((a, b) => (RK[a.rarity] || 0) - (RK[b.rarity] || 0)).forEach(c => {
-        const r = RK[c.rarity] || 0, pause = r >= 3 ? 520 + (r - 3) * 260 : 170;
-        if (r >= 3) at(tAt + 40, () => this._bigTone('hum', r));
-        tAt += pause;
-        const face = tAt + 250;
-        at(face, () => this._bigTone('tick', r));
-        if (r >= 2) at(face, () => { if (window.BaseballDex && BaseballDex.playPackSound) BaseballDex.playPackSound(c.rarity); });
+      const P = this._bigPlan(B), bigs = new Set(P.shakes);
+      Object.entries(P.flipAt).forEach(([i, t]) => {
+        const c = B.cards[+i], r = RK[c.rarity] || 0;
+        if (bigs.has(+i)) at(t - 520, () => this._bigTone('hum', Math.max(3, r)));
+        at(t + 250, () => this._bigTone('tick', r));
+        if (r >= 2) at(t + 250, () => { if (window.BaseballDex && BaseballDex.playPackSound) BaseballDex.playPackSound(c.rarity); });
       });
+      P.spots.forEach(sp => at(sp.at, () => this._bigSpotlight(B.cards[sp.i], sp.r)));
+      at(P.end, () => { B.revealEnd = 0; const g = document.querySelector('#challenge162-pack-container .bp-grid'); if (g) g.classList.add('dealt'); });
+    },
+    // The hit's moment: the card big in the middle, rays and sparks in its rarity color.
+    _bigSpotlight(c, r) {
+      document.querySelectorAll('.bp-spot').forEach(x => x.remove());
+      const col = { Common: '#9aa3ad', Uncommon: '#4ade80', Rare: '#60a5fa', Epic: '#c084fc', Elite: '#fb3b5c', Legendary: '#fbbf24' }[c.rarity] || '#fff';
+      const ov = document.createElement('div');
+      ov.className = 'bp-spot r' + r; ov.style.setProperty('--rc', col);
+      const line = `${c.role || c.pos} · ${c.team || ''} · ${c.year || ''} · ${Math.floor(c.ovr || 0)} OVR`;
+      ov.innerHTML = `<div class="bp-rays"></div><div class="bp-sparks">${'<i></i>'.repeat(24)}</div>
+        <div class="bp-scard">${window.createCardHTML ? window.createCardHTML(c, c.role || c.pos) : ''}</div>
+        <div class="bp-stxt"><b>${String(c.rarity || '').toUpperCase()}!</b><h2>${cleanName(c)}</h2><p>${line}</p></div><small>click to continue</small>`;
+      ov.querySelectorAll('.bp-sparks i').forEach((s, k) => { s.style.setProperty('--a', (k * 15) + 'deg'); s.style.setProperty('--d', (Math.random() * 0.6) + 's'); });
+      document.body.appendChild(ov);
+      const done = () => { if (!ov.isConnected) return; ov.classList.add('out'); setTimeout(() => ov.remove(), 250); };
+      ov.onclick = done; setTimeout(done, r >= 5 ? 2200 : 1400);
     },
     _bigSkipSounds(B) {
       (B.snd || []).forEach(clearTimeout); B.snd = [];
+      document.querySelectorAll('.bp-spot').forEach(x => x.remove());
       const RK = { Common: 0, Uncommon: 1, Rare: 2, Epic: 3, Elite: 4, Legendary: 5 };
       const best = B.cards.slice().sort((a, b) => (RK[b.rarity] || 0) - (RK[a.rarity] || 0))[0];
       this._bigTone('tick', 2);
@@ -9993,6 +10033,17 @@ var c162NonStop = window.c162NonStop;
     _bigConfirm() {
       const B = this._big;
       const picked = B.sel.map(i => B.cards[i]);
+      // the kept cards fly to their spot on the board (user, 2 Dec 2026)
+      const flights = B.sel.map(i => { const el = document.querySelector(`.bp-card[data-bp="${i}"] .player-card`); return el ? { key: personId(B.cards[i]), r: el.getBoundingClientRect(), html: el.outerHTML } : null; }).filter(Boolean);
+      setTimeout(() => flights.forEach((f, k) => {
+        const t = document.querySelector(`.bpb-chip[data-pk="${f.key}"]`); if (!t) return;
+        const r2 = t.getBoundingClientRect(), g = document.createElement('div');
+        g.className = 'bp-fly'; g.innerHTML = f.html; const sc = f.r.width / 152;
+        Object.assign(g.style, { left: f.r.left + 'px', top: f.r.top + 'px', transform: `scale(${sc})` });
+        document.body.appendChild(g); t.classList.add('bpb-wait');
+        setTimeout(() => { g.style.transform = `translate(${r2.left + r2.width / 2 - f.r.left - 76 * sc}px, ${r2.top + r2.height / 2 - f.r.top - 118 * sc}px) scale(.16) rotate(8deg)`; g.style.opacity = '.3'; }, 30 + k * 90);
+        setTimeout(() => { g.remove(); t.classList.remove('bpb-wait'); t.classList.add('bpb-land'); }, 600 + k * 90);
+      }), 0);
       B.slots = this._bigPlace(B.slots, picked).S;
       picked.forEach(c => B.used.add(personId(c)));
       (B.snd || []).forEach(clearTimeout); B.snd = [];
@@ -10042,14 +10093,17 @@ var c162NonStop = window.c162NonStop;
     },
     _bigBoardHTML(S, ghosts) {
       const B = this._big;
+      // faces on the board (user, 2 Dec 2026): each spot shows the player's pixel portrait, empty spots a silhouette
+      const eraK = y => { y = parseInt(y, 10) || 2020; return y <= 1900 ? 'genesis' : y <= 1919 ? 'deadball' : y <= 1941 ? 'golden' : y <= 1960 ? 'integration' : y <= 1976 ? 'expansion' : y <= 1993 ? 'bighair' : y <= 2005 ? 'steroid' : y <= 2015 ? 'efficiency' : 'modern'; };
+      const faceOf = c => { try { return window.CardArt ? window.CardArt.portrait(c, eraK(c.year), !!c.role) : ''; } catch (e) { return ''; } };
       const chip = (id, label) => {
         const c = this._bigGet(S, id), slot = id.startsWith('L:') ? id.slice(2) : null;
         const ghost = c && ghosts.has(c), sel = B.pick === id;
         const warn = c && slot && slot !== 'DH' && !canPlayerFillSlot(c, slot);
         const sec = c && slot && slot !== 'DH' && !warn && !canPlayerFillPrimary(c, slot);
         const r = c ? (c.rarity || 'Common').toLowerCase() : '';
-        return `<button draggable="${c && !ghost ? 'true' : 'false'}" class="bpb-chip ${c ? 'r-' + r : 'empty'} ${ghost ? 'ghost' : ''} ${sel ? 'sel' : ''} ${warn ? 'warn' : ''}" data-bpb="${id}" data-chem="${c ? (() => { const t = chemTraits(c); return Object.keys(t).filter(k => t[k]).map(k => `${k}:${t[k]}`).concat(isCaptain(c) ? ['cap:1'] : []).join('|').replace(/"/g, ''); })() : ''}" title="${c ? cleanName(c) + ' · ' + (c.role || c.pos) + (warn ? ' · OUT OF POSITION: half his glove' : sec ? ' · secondary position' : '') : 'Empty: ' + label}">
-          <small>${label}</small>${c ? `<b>${cleanName(c).split(' ').slice(-1)[0]}</b><i>${Math.floor(c.ovr || 0)}${warn ? ' ⚠' : sec ? '*' : ''}</i>` : '<b>—</b>'}</button>`;
+        return `<button draggable="${c && !ghost ? 'true' : 'false'}" data-pk="${c ? personId(c) : ''}" class="bpb-chip ${c ? 'r-' + r : 'empty'} ${ghost ? 'ghost' : ''} ${sel ? 'sel' : ''} ${warn ? 'warn' : ''}" data-bpb="${id}" data-chem="${c ? (() => { const t = chemTraits(c); return Object.keys(t).filter(k => t[k]).map(k => `${k}:${t[k]}`).concat(isCaptain(c) ? ['cap:1'] : []).join('|').replace(/"/g, ''); })() : ''}" title="${c ? cleanName(c) + ' · ' + (c.role || c.pos) + (warn ? ' · OUT OF POSITION: half his glove' : sec ? ' · secondary position' : '') : 'Empty: ' + label}">
+          ${c ? `<span class="bpb-face" style="background-image:url(${faceOf(c)})"></span><i>${Math.floor(c.ovr || 0)}${warn ? ' ⚠' : sec ? '*' : ''}</i><small>${label}</small><b>${cleanName(c).split(' ').slice(-1)[0]}</b>` : `<span class="bpb-face sil"></span><small>${label}</small>`}</button>`;
       };
       const slotHTML = {}; SLOTS.forEach(s => { slotHTML[s] = chip('L:' + s, s); });
       const field = window.TeamBoard && TeamBoard.fieldHTML ? TeamBoard.fieldHTML(slotHTML, chip('sp:0', 'SP1'), 'bpb-field')
@@ -10096,7 +10150,12 @@ var c162NonStop = window.c162NonStop;
       const B = this._big, el = document.getElementById('challenge162-pack-container');
       if (!B || !el) return;
       const type = B.box[B.i], info = PACK_TIER_INFO[type] || PACK_TIER_INFO.any;
-      const rail = B.box.map((t, k) => { const f = PACK_TIER_INFO[t] || PACK_TIER_INFO.any; return `<span class="bp-rail-p ${k < B.i ? 'done' : k === B.i ? 'cur' : ''} t-${t}" title="${f.name}">${k < B.i ? '✓' : f.icon}<small>${f.name.replace(' PACK', '')}</small></span>`; }).join('');
+      const RCOL = ['#9aa3ad', '#4ade80', '#60a5fa', '#c084fc', '#fb3b5c', '#fbbf24'];
+      const rail = B.box.map((t, k) => { const f = PACK_TIER_INFO[t] || PACK_TIER_INFO.any, o = USER_PACK_ODDS[t] || USER_PACK_ODDS.any;
+        const odds = o.map((v, j) => v > 0 ? `<em style="--c:${RCOL[j]}"><i></i>${PACK_RARS[j].slice(0, 3).toUpperCase()} ${Math.round(v * 1000) / 10}%</em>` : '').join('');
+        const art = (window.DraftPack3D && window.DraftPack3D.art) ? window.DraftPack3D.art(f.theme, { tagline: f.name, badge: '', fine: '' }) : '';
+        // the packs hang above the table (user, 2 Dec 2026); the odds stay in the tooltip
+        return `<span class="bp-rail-p bp-hang ${k < B.i ? 'done' : k === B.i ? 'cur' : ''} t-${t}" style="--k:${k}" title="${f.name}: ${o.map((v, j) => v > 0 ? `${PACK_RARS[j]} ${Math.round(v * 1000) / 10}%` : '').filter(Boolean).join(', ')}"><i class="bp-string"></i>${art ? `<img src="${art}" alt="">` : f.icon}${k < B.i ? '<b class="bp-hang-ok">✓</b>' : ''}<small>${f.name.replace(' PACK', '')}</small></span>`; }).join('');
       const head = `<div class="bp-head">
           <div class="bp-title"><small>HOBBY BOX · PACK ${B.i + 1} OF ${B.box.length}</small><b>${info.icon} ${info.name}</b><em>${info.hint}</em>
             <div class="bp-odds-bar" title="Each card rolls its own rarity with these odds">${(USER_PACK_ODDS[type] || USER_PACK_ODDS.any).map((v, k) => v > 0 ? `<span style="--c:${['#9aa3ad', '#4ade80', '#60a5fa', '#c084fc', '#fb3b5c', '#fbbf24'][k]}"><i></i>${PACK_RARS[k]} <b>${Math.round(v * 1000) / 10}%</b></span>` : '').join('')}</div></div>
@@ -10111,23 +10170,22 @@ var c162NonStop = window.c162NonStop;
           <button class="btn c162-cta bp-open">✂ OPEN THE ${info.name}</button>
           <p class="bp-odds">${BIG_PACK_CARDS} cards, batters and pitchers mixed. Keep ${BIG_PACK_KEEP}.</p></div></div>`;
       } else {
-        // reveal: dealt face down, then flipped one by one from the lowest OVR up (big rarities wait longer)
-        const RK = { Common: 0, Uncommon: 1, Rare: 2, Epic: 3, Elite: 4, Legendary: 5 };
-        const flipAt = {}; let tAt = 900 + BIG_PACK_CARDS * 70;
-        B.cards.map((c, i) => i).sort((a, b) => (B.cards[a].ovr || 0) - (B.cards[b].ovr || 0)).forEach(i => { // lowest OVR first, the best one last
-          const r = RK[B.cards[i].rarity] || 0; tAt += r >= 3 ? 520 + (r - 3) * 260 : 170; flipAt[i] = tAt; });
-        if (!B.dealt) B.revealEnd = Date.now() + tAt + 500;
-        const cards = B.cards.map((c, i) => {
+        // reveal: dealt face down, flipped from the worst up; the hits shake and get a spotlight (_bigPlan)
+        const P = this._bigPlan(B), bigs = new Set(P.shakes);
+        if (!B.dealt) B.revealEnd = Date.now() + P.end;
+        const cardOf = i => {
+          const c = B.cards[i];
           const on = B.sel.includes(i), can = on || (B.sel.length < BIG_PACK_KEEP && this._bigCanPick(c));
-          const fl = flipAt[i] || 0;
+          const fl = P.flipAt[i] || 0;
           const others = [...Object.values(B.slots.lineup), ...B.slots.bench, ...B.slots.sp, ...B.slots.rp, ...B.sel.filter(j => j !== i).map(j => B.cards[j])].filter(Boolean);
           const ds = chemDelta(others, c).filter(x => x.after >= 2);
           const chemUp = ds.some(x => x.tierUp);
           const chemLine = ds.length ? `<div class="bp-chemb ${chemUp ? 'up' : ''}" title="${ds.map(x => `${x.label} ${x.before}→${x.after}${x.tierUp ? ` (T${x.tier.tier} +${x.tier.bonus})` : ''}`).join(' · ').replace(/"/g, '')}">${[...new Set(ds.map(x => CHEM_ICON[x.kind]))].join('')}${chemUp ? ' ▲' : ''}</div>` : '';
-          return `<div class="bp-card ${on ? 'on' : ''} ${can ? '' : 'off'} r-${(c.rarity || 'Common').toLowerCase()}" data-bp="${i}" style="--i:${i};--fl:${fl}ms">${window.createCardHTML ? window.createCardHTML(c, c.role || c.pos) : cleanName(c)}<span class="bp-back"></span><span class="bp-burst">${(c.rarity || '').toUpperCase()}!</span><span class="bp-tick">✓ KEEP</span>${chemLine}</div>`;
-        }).join('');
+          return `<div class="bp-card ${on ? 'on' : ''} ${can ? '' : 'off'} ${bigs.has(i) ? 'big' : ''} r-${(c.rarity || 'Common').toLowerCase()}" data-bp="${i}" style="--i:${i};--fl:${fl}ms;--sh:${Math.max(0, fl - 560)}ms">${window.createCardHTML ? window.createCardHTML(c, c.role || c.pos) : cleanName(c)}<span class="bp-back"></span><span class="bp-burst">${(c.rarity || '').toUpperCase()}!</span><span class="bp-tick">✓ KEEP</span>${chemLine}</div>`;
+        };
+        const table = `<div class="bp-grid ${B.dealt ? 'dealt' : ''}">${B.cards.map((c, i) => cardOf(i)).join('')}</div>`;
         const keep = this._bigKeepN();
-        body = `<div class="d2-table bp-table"><div class="bp-grid ${B.dealt ? 'dealt' : ''}">${cards}</div></div>
+        body = `<div class="d2-table bp-table">${table}</div>
           <div class="bp-actions">
             <span class="bp-pick">KEEP <b>${B.sel.length}/${keep}</b> <small>tap a card to keep it · right click / long press to see it big</small></span>
             <button class="btn bp-btn" data-bp-act="reroll" ${B.rerolls ? '' : 'disabled'}>🎲 REROLL PACK (${B.rerolls})</button>
@@ -10178,7 +10236,7 @@ var c162NonStop = window.c162NonStop;
         let lp = null, fired = false;
         d.onclick = e => {
           if (fired) { fired = false; return; }
-          if (B.revealEnd && Date.now() < B.revealEnd) { B.revealEnd = 0; el.querySelector('.bp-grid').classList.add('dealt'); this._bigSkipSounds(B); return; }
+          if (B.revealEnd && Date.now() < B.revealEnd) { B.revealEnd = 0; this._bigSkipSounds(B); this.renderBigPack(); return; }
           if (e.target.closest('.pc2-flip')) return;
           const at = B.sel.indexOf(i);
           if (at !== -1) B.sel.splice(at, 1);
